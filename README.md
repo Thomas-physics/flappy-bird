@@ -16,3 +16,8 @@ Launch from the home screen once while online. Wait for **Ready for offline play
 Open the hosted game in your browser, or download `index.html` and open it directly. For the desktop Python version, run `python3 flappy_bird.py` with Tkinter available.
 
 [Download the mobile web app files](https://thomas-physics.github.io/flappy-bird/flappy-bird-mobile.zip). The ZIP can be hosted on any HTTPS static server.
+
+## Android APK
+
+[Download the signed Android APK](https://github.com/Thomas-physics/flappy-bird/releases/latest/download/flappy-bird.apk). Open the downloaded file on Android to install it. The game is bundled and works offline from its first launch.
+
