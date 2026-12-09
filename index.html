@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flappy Bird</title>
+<meta name="theme-color" content="#100e22">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/bird-192.png">
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100svh; display: grid; place-items: center;
+    background: #100e22; color: #fff4dc; font: 16px system-ui, sans-serif }
+  main { width: min(94vw, 460px, max(260px, calc((100svh - 175px) * 0.852))); padding: 10px 0 }
+  header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px }
+  h1 { margin: 0; font: 700 32px Georgia, serif }
+  .stage { position: relative; border: 1px solid #625477; border-radius: 16px; overflow: hidden }
+  canvas { display: block; width: 100%; height: auto; touch-action: none }
+  .panel { position: absolute; inset: 0; display: grid; place-content: center;
+    text-align: center; padding: 24px; background: #141127aa }
+  .panel[hidden] { display: none }
+  h2 { font: 700 30px Georgia, serif; margin: 0 }
+  button { justify-self: center; border: 0; border-radius: 8px; padding: 10px 24px;
+    background: #ffd59b; color: #261422; font: 700 16px system-ui; cursor: pointer }
+  .difficulty { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-bottom: 10px }
+  .potato-option { display: inline-flex; align-items: center; gap: 4px; }
+  select { border: 1px solid #625477; border-radius: 6px; background: #211a35;
+    color: #fff4dc; font: inherit; padding: 4px 8px }
+  .mobile-controls { display: flex; justify-content: center; gap: 8px; margin-top: 8px }
+  .mobile-controls button { padding: 6px 12px; font-size: 14px }
+  #offline-status { display: block; min-height: 1em }
+  footer { margin-top: 10px; text-align: center; color: #d7c8e5; font-size: 14px }
+</style>
+<main>
+  <header><h1>Flappy Bird</h1><div>Score <strong id="score">0</strong> · Best <strong id="best">0</strong></div></header>
+  <div class="difficulty">
+    <label for="difficulty">Difficulty</label>
+    <select id="difficulty">
+      <option value="easy">Easy</option>
+      <option value="medium" selected>Medium</option>
+      <option value="hard">Hard</option>
+    </select>
+    <span id="theme">Green Pipes</span>
+    <label class="potato-option"><input id="potato-enabled" type="checkbox" checked> Potato surprise</label>
+  </div>
+  <div class="stage">
+    <canvas id="field" width="460" height="540" aria-label="Flappy Bird playfield"></canvas>
+    <div class="panel" id="panel">
+      <h2 id="heading">Fly by moonlight</h2>
+      <p id="message">The obstacles and sky change every 10 gaps.</p>
+      <button id="play" type="button">Start flight</button>
+    </div>
+  </div>
+  <div class="mobile-controls">
+  <button id="pause-control" type="button" disabled>Pause</button>
+  <button id="restart-control" type="button" disabled>Restart</button>
+</div>
+<footer>Tap, Space or ↑ to flap <small id="offline-status" role="status"></small></footer>
+</main>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const canvas = byId('field');
+const difficulty = byId('difficulty');
+const potatoEnabled = byId('potato-enabled');
+const forwardSpeeds = { easy: 130, medium: 170, hard: 215 };
+const ctx = canvas.getContext('2d');
+const width = canvas.width;
+const height = canvas.height;
+const birdX = 105;
+const radius = 12;
+const obstacleWidth = 62;
+const floor = 515;
+const grassTile = 192;
+const sceneryTile = 640;
+const grassPatches = [
+  [0, 29, '#6aa84e'], [36, 19, '#a2cb62'], [62, 42, '#548b40'],
+  [113, 24, '#8bc658'], [145, 35, '#6c9e45'], [185, 7, '#a2cb62']
+];
+const storageKey = 'mothlight-best';
+const stars = Array.from({ length: 60 }, () => ({
+  x: Math.random() * width, y: Math.random() * floor, r: 0.4 + Math.random() * 1.3
+}));
+const gapsPerPhase = 10;
+const themes = ['Green Pipes', 'Canyon', 'Timber', 'Skyscrapers', 'Ice'];
+const skyTransitionSeconds = 2;
+const wingbeatSeconds = 0.18;
+const potatoSeconds = 0.65;
+function skyGradient(top, bottom) {
+  const gradient = ctx.createLinearGradient(0, 0, 0, height);
+  gradient.addColorStop(0, top);
+  gradient.addColorStop(1, bottom);
+  return gradient;
+}
+const nightSky = skyGradient('#191637', '#64435f');
+const daySky = skyGradient('#62b9e8', '#e3f7de');
+let state = 'ready';
+let birdY, velocity, obstacles, score, daylight, wingbeat, groundOffset, sceneryOffset, potatoTimer;
+let forwardSpeed = forwardSpeeds.medium;
+let best = 0;
+try { best = Math.max(0, Number(localStorage.getItem(storageKey)) || 0); } catch {}
+byId('best').textContent = best;
+
+function makeObstacle(x, index) {
+  const theme = Math.floor(index / gapsPerPhase) % themes.length;
+  const size = Math.max(122, 156 - score * 1.8);
+  return { x, top: 65 + Math.random() * (floor - size - 130), size, index, theme, passed: false };
+}
+
+function reset() {
+  forwardSpeed = forwardSpeeds[difficulty.value] ?? forwardSpeeds.medium;
+  birdY = 250;
+  velocity = 0;
+  score = 0;
+  daylight = 0;
+  wingbeat = 0;
+  groundOffset = 0;
+  sceneryOffset = 0;
+  schedulePotato();
+  obstacles = [makeObstacle(width + 20, 0)];
+  byId('score').textContent = score;
+  byId('theme').textContent = themes[0];
+}
+
+function overlay(next, heading, message, label) {
+  state = next;
+  difficulty.disabled = next === 'paused';
+  byId('heading').textContent = heading;
+  byId('message').textContent = message;
+  byId('play').textContent = label;
+  byId('panel').hidden = false;
+  byId('pause-control').disabled = next !== 'paused';
+  byId('pause-control').textContent = next === 'paused' ? 'Resume' : 'Pause';
+}
+
+function fly() {
+  state = 'flying';
+  difficulty.disabled = true;
+  byId('panel').hidden = true;
+  byId('pause-control').disabled = false;
+  byId('pause-control').textContent = 'Pause';
+  byId('restart-control').disabled = false;
+}
+
+function flap() {
+  if (state === 'paused') {
+    fly();
+  } else if (state !== 'flying') {
+    reset();
+    fly();
+  }
+  velocity = -305;
+  wingbeat = wingbeatSeconds;
+}
+
+function pause() {
+  if (state === 'flying') overlay('paused', 'Flight paused', 'Press P or continue when ready.', 'Continue');
+  else if (state === 'paused') fly();
+}
+
+function endFlight() {
+  overlay('over', 'Flight ended', 'You cleared ' + score + (score === 1 ? ' gap.' : ' gaps.'), 'Fly again');
+}
+
+function step(dt) {
+  velocity += 950 * dt;
+  birdY += velocity * dt;
+  if (birdY - radius <= 0 || birdY + radius >= floor) {
+    endFlight();
+    return;
+  }
+
+  const speed = forwardSpeed + Math.min(score * 3, 70);
+  groundOffset = (groundOffset + speed * dt) % grassTile;
+  sceneryOffset = (sceneryOffset + speed * 0.62 * dt) % sceneryTile;
+  for (const obstacle of obstacles) {
+    obstacle.x -= speed * dt;
+    const right = obstacle.x + obstacleWidth;
+    if (birdX + radius > obstacle.x && birdX - radius < right &&
+        (birdY - radius < obstacle.top || birdY + radius > obstacle.top + obstacle.size)) {
+      endFlight();
+      return;
+    }
+    if (!obstacle.passed && right < birdX - radius) {
+      obstacle.passed = true;
+      byId('score').textContent = ++score;
+      byId('theme').textContent = themes[Math.floor(score / gapsPerPhase) % themes.length];
+      if (score > best) {
+        best = score;
+        byId('best').textContent = best;
+        try { localStorage.setItem(storageKey, String(best)); } catch {}
+      }
+    }
+  }
+  if (obstacles.at(-1).x < width - 210) obstacles.push(makeObstacle(width + 10, obstacles.at(-1).index + 1));
+  if (obstacles[0].x + obstacleWidth < 0) obstacles.shift();
+}
+
+function oval(x, y, rx, ry, angle, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, angle, 0, 2 * Math.PI);
+  ctx.fill();
+}
+
+function drawObstacle(x, mount, face, theme) {
+  const length = Math.abs(face - mount);
+  const w = obstacleWidth;
+  ctx.save();
+  ctx.translate(x, mount);
+  ctx.scale(1, Math.sign(face - mount));
+
+  function rect(left, top, width, height, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(left, top, width, height);
+  }
+
+  function rock(base, highlight, shadow) {
+    ctx.fillStyle = base;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(w, 0);
+    ctx.lineTo(w - 6, length * 0.39);
+    ctx.lineTo(w, length * 0.62);
+    ctx.lineTo(w, length);
+    ctx.lineTo(0, length);
+    ctx.lineTo(5, length * 0.77);
+    ctx.lineTo(0, length * 0.53);
+    ctx.closePath();
+    ctx.fill();
+    triangle(4, length * 0.52, w - 9, length * 0.29, w - 12, length * 0.55, highlight);
+    triangle(7, length * 0.84, w - 4, length * 0.58, w - 15, length * 0.91, shadow);
+    rect(0, length - 5, w, 5, highlight);
+  }
+
+  switch (theme) {
+    case 1:
+      rock('#ae6247', '#e5a56e', '#763f3c');
+      break;
+    case 2:
+      rect(0, 0, w, length, '#865336');
+      for (let x = 5; x < w; x += 13) rect(x, 0, 3, length, '#623527');
+      for (let y = 16; y < length - 8; y += 26) rect(20, y, 23, 3, '#ad7549');
+      rect(0, length - 9, w, 9, '#d4a36a');
+      rect(7, length - 5, w - 14, 2, '#996139');
+      break;
+    case 3:
+      rect(0, 0, w, length, '#324456');
+      for (let y = 6; y < length - 12; y += 14) {
+        for (let x = 6; x < w - 7; x += 14) {
+          rect(x, y, 8, 8, (x + y) % 3 ? '#80b3c9' : '#f5cb75');
+        }
+      }
+      rect(0, length - 6, w, 6, '#a2b3c2');
+      break;
+    case 4:
+      rock('#67adc9', '#cbf6fb', '#3c7b9f');
+      break;
+    default:
+      rect(5, 0, w - 10, length, '#34894d');
+      rect(12, 0, 8, length - 12, '#7bc861');
+      rect(w - 14, 0, 9, length - 12, '#23633e');
+      rect(0, length - 13, w, 13, '#23633e');
+      rect(2, length - 11, w - 4, 8, '#59ae58');
+      rect(7, length - 11, 9, 8, '#91d773');
+  }
+  ctx.restore();
+}
+
+function schedulePotato() {
+  potatoTimer = 9 + Math.random() * 8 + potatoSeconds;
+}
+
+function advanceAnimation(dt) {
+  if (potatoEnabled.checked) {
+    potatoTimer -= dt;
+    if (potatoTimer <= 0) schedulePotato();
+  }
+  const target = Math.floor(score / gapsPerPhase) % 2;
+  const change = dt / skyTransitionSeconds;
+  daylight += Math.max(-change, Math.min(change, target - daylight));
+  wingbeat = Math.max(0, wingbeat - dt);
+}
+
+function drawSky() {
+  ctx.fillStyle = nightSky;
+  ctx.fillRect(0, 0, width, height);
+  if (daylight < 1) {
+    for (const star of stars) oval(star.x, star.y, star.r, star.r, 0, '#f5d6e0');
+    oval(357, 91, 40, 40, 0, '#ffd7ae');
+    oval(374, 78, 35, 35, 0, '#25203e');
+  }
+  if (daylight > 0) {
+    ctx.save();
+    ctx.globalAlpha = daylight;
+    ctx.fillStyle = daySky;
+    ctx.fillRect(0, 0, width, height);
+    const sunX = 357 + (1 - daylight) * 150;
+    oval(sunX, 91, 47, 47, 0, '#ffec9f');
+    oval(sunX, 91, 34, 34, 0, '#ffc859');
+    for (const [x, y] of [[85, 108], [244, 171], [382, 247]]) {
+      oval(x, y, 44, 13, 0, '#f6faff');
+      oval(x - 13, y - 10, 22, 16, 0, '#f6faff');
+      oval(x + 13, y - 7, 18, 14, 0, '#f6faff');
+    }
+    ctx.restore();
+  }
+}
+
+function triangle(x1, y1, x2, y2, x3, y3, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.lineTo(x3, y3);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawScenery() {
+  for (let tile = -sceneryOffset; tile < width; tile += sceneryTile) {
+    for (const [offset, scale] of [[105, 1], [426, 0.76], [602, 0.87]]) {
+      const x = tile + offset;
+      ctx.fillStyle = '#655041';
+      ctx.fillRect(x - 3 * scale, floor - 28 * scale, 6 * scale, 28 * scale);
+      oval(x, floor - 34 * scale, 17 * scale, 19 * scale, 0, '#2e6354');
+      oval(x - 4 * scale, floor - 41 * scale, 11 * scale, 12 * scale, 0, '#457c60');
+    }
+    for (const [offset, scale] of [[34, 0.8], [228, 1], [263, 0.68], [480, 0.88]]) {
+      const x = tile + offset;
+      oval(x, floor - 6 * scale, 19 * scale, 8 * scale, 0, '#365d46');
+      oval(x - 4 * scale, floor - 11 * scale, 10 * scale, 8 * scale, 0, '#5b8b55');
+      oval(x + 7 * scale, floor - 9 * scale, 9 * scale, 6 * scale, 0, '#4b794d');
+    }
+  }
+}
+
+function drawGround() {
+  ctx.fillStyle = '#655041';
+  ctx.fillRect(0, floor, width, height - floor);
+  ctx.fillStyle = '#3e793e';
+  ctx.fillRect(0, floor, width, 10);
+  ctx.fillStyle = '#8f7155';
+  ctx.fillRect(0, floor + 10, width, 3);
+
+  for (let tile = -groundOffset; tile < width; tile += grassTile) {
+    for (const [offset, patchWidth, color] of grassPatches) {
+      const x = tile + offset;
+      ctx.fillStyle = color;
+      ctx.fillRect(x, floor + 2, patchWidth, 5);
+      for (let blade = 3; blade < patchWidth - 2; blade += 7) {
+        const tip = floor + blade % 3;
+        triangle(x + blade - 2, floor + 4, x + blade, tip, x + blade + 3, floor + 4, color);
+      }
+    }
+  }
+}
+
+function drawBird() {
+  const wingPhase = wingbeat / wingbeatSeconds;
+  const wingLift = -12 * Math.sin(Math.PI * wingPhase) - 5 * wingPhase;
+  const pitch = Math.max(-0.3, Math.min(1.05, velocity / 340));
+  ctx.save();
+  ctx.translate(birdX, birdY);
+  ctx.rotate(pitch);
+  triangle(-7, -2, -23, -8, -17, 5, '#176969');
+  oval(-2, 1, 13, 10, 0, '#248b81');
+  oval(3, 5, 9, 6, 0, '#ffe4ad');
+  oval(7, -4, 9, 8, 0, '#56c1ad');
+  triangle(13, -5, 24, -1, 13, 2, '#ec8b30');
+  oval(-6, wingLift, 9, 4, -0.5, '#176969');
+  oval(10, -6, 3.2, 3.2, 0, '#152942');
+  oval(11, -7, 1, 1, 0, '#ffffff');
+  ctx.restore();
+}
+
+function drawPotato() {
+  const x = birdX + 108;
+  const y = Math.max(100, Math.min(floor - 70, birdY - 5));
+  const progress = 1 - potatoTimer / potatoSeconds;
+  const scale = 0.65 + 0.4 * Math.min(1, progress * 12);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  oval(0, 0, 52, 39, -0.18, '#61422c');
+  oval(-1, -3, 48, 35, -0.18, '#d6a461');
+  oval(-29, -11, 4, 3, 0, '#9d6c3e');
+  oval(33, 14, 4, 3, 0, '#9d6c3e');
+  oval(-16, -12, 8, 10, 0, '#fff3d4');
+  oval(16, -12, 8, 10, 0, '#fff3d4');
+  oval(-18, -11, 3, 5, 0, '#171312');
+  oval(14, -11, 3, 5, 0, '#171312');
+  ctx.fillStyle = '#171312';
+  ctx.beginPath();
+  ctx.moveTo(0, 5);
+  ctx.bezierCurveTo(-13, -9, -23, 16, -39, 3);
+  ctx.bezierCurveTo(-36, 27, -12, 24, 0, 14);
+  ctx.bezierCurveTo(12, 24, 36, 27, 39, 3);
+  ctx.bezierCurveTo(23, 16, 13, -9, 0, 5);
+  ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  drawSky();
+  drawScenery();
+  for (const obstacle of obstacles) {
+    drawObstacle(obstacle.x, 0, obstacle.top, obstacle.theme);
+    drawObstacle(obstacle.x, floor, obstacle.top + obstacle.size, obstacle.theme);
+  }
+  drawGround();
+  if (state === 'flying' && potatoEnabled.checked && potatoTimer <= potatoSeconds) drawPotato();
+  drawBird();
+}
+
+function restart() {
+  state = 'ready';
+  flap();
+}
+
+byId('pause-control').addEventListener('click', pause);
+byId('restart-control').addEventListener('click', restart);
+const playButton = byId('play');
+playButton.addEventListener('click', flap);
+difficulty.addEventListener('change', () => playButton.focus());
+potatoEnabled.addEventListener('change', () => {
+  schedulePotato();
+  if (state === 'flying') potatoEnabled.blur();
+  else playButton.focus();
+});
+canvas.addEventListener('pointerdown', flap);
+document.addEventListener('keydown', event => {
+  if (event.target === difficulty || event.target === potatoEnabled) return;
+  const key = event.key.toLowerCase();
+  if (![' ', 'arrowup', 'p', 'r'].includes(key) || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (key === 'p') pause();
+  else if (key === 'r') restart();
+  else flap();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'flying') pause();
+});
+
+reset();
+let previous;
+function frame(time) {
+  if (state === 'flying' && previous !== undefined) {
+    const dt = Math.min((time - previous) / 1000, 0.025);
+    step(dt);
+    advanceAnimation(dt);
+  }
+  previous = time;
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('./sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => { byId('offline-status').textContent = 'Ready for offline play'; })
+    .catch(() => { byId('offline-status').textContent = 'Offline setup unavailable'; });
+}
+</script>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

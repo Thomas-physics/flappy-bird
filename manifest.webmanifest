@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "Flappy Bird",
+  "short_name": "Flappy Bird",
+  "description": "A tap-to-fly arcade game with five rotating obstacle themes.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#100e22",
+  "theme_color": "#100e22",
+  "icons": [
+    { "src": "./icons/bird-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/bird-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
