@@ -21,3 +21,7 @@ Open the hosted game in your browser, or download `index.html` and open it direc
 
 [Download the signed Android APK](https://github.com/Thomas-physics/flappy-bird/releases/latest/download/flappy-bird.apk). Open the downloaded file on Android to install it. The game is bundled and works offline from its first launch.
 
+
+## Native iPhone build
+
+The native iOS wrapper bundles the game for offline use. On a Mac with Xcode and XcodeGen, run `bash ios/prepare.sh` and open `ios/FlappyBird.xcodeproj`. Select your Apple Developer team in Signing & Capabilities to archive and distribute through App Store Connect. The home-screen web app remains available for iPhone installation.

@@ -1,0 +1,15 @@
+name: iOS build check
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', 'index.html', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: bash ios/prepare.sh
+      - run: xcodebuild -project ios/FlappyBird.xcodeproj -scheme FlappyBird -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
