@@ -10,8 +10,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: android-actions/setup-android@v3
-      - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+          log-accepted-android-sdk-licenses: false
       - name: Build and verify signed APK
         env:
           ANDROID_KEYSTORE: ${{ runner.temp }}/flappy-bird.p12
@@ -24,4 +25,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" flappy-bird.apk --title "Flappy Bird for Android" --notes "Installable Android APK. The game is bundled and plays offline."
+
 
